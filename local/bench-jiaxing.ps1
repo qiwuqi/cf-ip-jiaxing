@@ -55,7 +55,7 @@ if (-not $segs -or $segs.Count -eq 0) {
 function ConvertTo-U32([byte[]]$b) {
   ([uint32]$b[0] -shl 24) -bor ([uint32]$b[1] -shl 16) -bor ([uint32]$b[2] -shl 8) -bor [uint32]$b[3]
 }
-function U32To-IP([uint32]$v) {
+function U32ToIp([uint32]$v) {
   "$([byte]($v -shr 24)).$([byte](($v -shr 16) -band 255)).$([byte](($v -shr 8) -band 255)).$([byte]($v -band 255))"
 }
 
@@ -70,7 +70,9 @@ foreach ($s in $segs) {
 $tailsPool = @(1, 200, 100, 50, 250, 10, 2, 150, 3, 4, 5, 6, 7, 8, 9, 20) | Select-Object -First $Tails
 $pick = $all24 | Get-Random -Count ([Math]::Min($Subnets, $all24.Count))
 $targets = New-Object System.Collections.Generic.List[string]
-foreach ($bn in $pick) { foreach ($t in $tailsPool) { $targets.Add((U32To-IP ([uint32]($bn + $t)))) }
+foreach ($bn in $pick) {
+  foreach ($t in $tailsPool) { $targets.Add((U32ToIp ([uint32]($bn + $t)))) }
+}
 Write-Step "候选 $($targets.Count) 个（$($pick.Count) 个 /24 × $Tails 尾号）"
 
 # ---------- 3. TCP 延迟 ----------

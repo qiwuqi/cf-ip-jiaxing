@@ -11,19 +11,20 @@
 
 ---
 
-## 为什么不能只靠 GitHub Actions
+## 数据来源与局限（必读）
 
-GitHub Actions 的 runner 在微软/亚马逊机房（美国、欧洲）。在那里测出的"最低延迟 IP"，反映的是机房到 Cloudflare 的距离，和你家宽带走的路由完全不是一回事。用它挑 IP，等于用一个跟你无关的网络在做决策。
+现在这套是**全自动**的：GitHub Actions 每 6 小时自己测速、自己生成 `ip.txt`、自己提交回仓库，不需要你开机、不需要 PAT。
 
-所以这个仓库的分工是：
+但要说清楚一件事：**runner 在 GitHub 机房（美西 / 欧洲），不在嘉兴。**
 
-| 角色 | 跑在哪 | 干什么 |
-|---|---|---|
-| 实测端 | 你家网络（软路由 / Windows） | 真测嘉兴移动→CF 边缘的延迟与带宽，把结果推回仓库 |
-| Actions `publish` | GitHub | 收到数据后生成 `ip.txt`、刷新状态表、超过 24h 未更新就告警 |
-| Actions `verify` | GitHub | 每 6 小时剔除彻底连不上 443 的死 IP（这一步和位置无关，安全） |
+| 它测到的是 | 它测不到的是 |
+|---|---|
+| 哪些 CF 边缘 IP 真的活着（443 可达） | 中国移动出口到 CF 的跨境链路质量 |
+| 机房视角下的握手延迟与下载带宽 | 你家宽带尖峰时段的丢包与抖动 |
 
-真正决定"哪个 IP 对你最快"的，只有实测端。
+所以 `ip.txt` 的正确用法是**当候选池**，不是当"终极答案"：让客户端（mihomo / OpenClash 的 `url-test`、`fallback`、`load-balance`）在这十几条 IP 上做第二轮本地筛选，它测的才是你这条线的真实速度。
+
+如果你想让服务器直接吐出"嘉兴实测"的排序，把 `local/bench-jiaxing.ps1` 或 `local/router-install.sh` 挂到本机/软路由上定时跑即可——两者都走同一套 `data/latest.json → ip.txt` 管道，谁最后写入谁生效。
 
 ---
 
@@ -40,9 +41,13 @@ GitHub Actions 的 runner 在微软/亚马逊机房（美国、欧洲）。在�
 
 ---
 
-## 部署
+## 默认：什么都不用部署
 
-### 方式 A：软路由（推荐，7×24 开机）
+推上去之后 Actions 会按 cron 自己跑。想立刻拿到第一份数据：仓库页 → **Actions** → `bench-and-publish` → **Run workflow**。
+
+## 可选：本机 / 软路由实测（想按自己线路排序时）
+
+### 方式 A：软路由（7×24 开机）
 
 在你的 iStoreOS 上执行（把仓库里的 `scripts` 和 `local` 传上去）：
 
@@ -120,7 +125,7 @@ https://cdn.jsdelivr.net/gh/qiwuqi/cf-ip-jiaxing@main/ip.txt
 ## 目录
 
 ```
-.github/workflows/publish.yml   数据进来后生成 ip.txt / 刷新状态 / 过期告警
+.github/workflows/publish.yml   每 6h 自动测速 + 生成 ip.txt + 提交（主链路）
 .github/workflows/verify.yml    每 6h 剔除死 IP
 scripts/cfbench.py              测速核心（纯标准库）
 scripts/publish.py              结果推回 GitHub

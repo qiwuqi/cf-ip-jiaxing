@@ -1,68 +1,90 @@
-name: publish
+name: bench-and-publish
 
-# 本地实测端每次推送 data/latest.json 后，这里负责：
-#   1) 校验数据新鲜度
-#   2) 重新生成 ip.txt
-#   3) 刷新 README 状态块
-#   4) 提交回去
+# 全自动链路：Actions 自己测速 → 生成 ip.txt → 刷新 README → 提交回仓库。
+# 触发：每 6 小时定时 / 手动 / 脚本改动。
 #
-# 注意：这个 workflow 不测速。测速必须发生在嘉兴本地网络里，
-#       runner 在美国机房，测出来的延迟跟你的线路无关。
+# 数据来源说明：runner 位于 GitHub 机房（美西/欧洲）。它测的是
+# "机房 → Cloudflare 边缘" 的可用性与带宽，不等于嘉兴移动的真实体验。
+# 用途是给出一批"确实活着、速度不差"的 CF 边缘 IP，再交给客户端
+# (url-test / fallback) 在本地做第二轮筛选。
 
 on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      subnets:
+        description: "抽多少个 /24"
+        default: "240"
+      top:
+        description: "进入下载测速的候选数"
+        default: "24"
+      keep:
+        description: "最终输出条数"
+        default: "18"
   push:
     paths:
-      - "data/latest.json"
       - "scripts/**"
-  workflow_dispatch:
+      - ".github/workflows/publish.yml"
 
 permissions:
   contents: write
 
 concurrency:
-  group: publish
-  cancel-in-progress: true
+  group: bench
+  cancel-in-progress: false
 
 jobs:
-  build:
+  bench:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: 测速
+        env:
+          SUBNETS: ${{ github.event.inputs.subnets || '240' }}
+          TOPN: ${{ github.event.inputs.top || '24' }}
+          KEEP: ${{ github.event.inputs.keep || '18' }}
+        run: |
+          mkdir -p data
+          python3 scripts/cfbench.py \
+            --mode full \
+            --subnets "$SUBNETS" \
+            --tails 2 \
+            --top "$TOPN" \
+            --keep "$KEEP" \
+            --bytes 4000000 \
+            --region "github-actions" \
+            --isp "GitHub runner" \
+            --out data/latest.json
 
       - name: 生成 ip.txt 与 README 状态
         env:
           GITHUB_REPO: ${{ github.repository }}
         run: python3 scripts/build.py --latest data/latest.json --ip ip.txt --readme README.md
 
-      - name: 提交
+      - name: 提交回仓库
         run: |
           git config user.name  "cf-ip-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add ip.txt README.md
+          git add ip.txt README.md data/latest.json
           if git diff --cached --quiet; then
             echo "没有变化"
           else
-            git commit -m "publish: refresh ip.txt from latest bench"
+            git commit -m "bench: refresh $(date -u +%Y-%m-%dT%H:%MZ)"
             git push
           fi
 
-      - name: 数据陈旧告警
+      - name: 结果摘要
         run: |
-          python3 - <<'PY'
-          import json, sys
-          from datetime import datetime, timezone
-          d = json.load(open('data/latest.json', encoding='utf-8'))
-          gen = d.get('generated_at','')
-          try:
-              t = datetime.strptime(gen, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
-              h = (datetime.now(timezone.utc) - t).total_seconds()/3600
-          except Exception:
-              h = 9999
-          print(f"数据年龄 {h:.1f} 小时")
-          if h > 24:
-              print(f"::warning::实测数据已 {h:.1f} 小时未更新，请检查本地定时任务是否在跑")
-          PY
+          echo "### 本次优选结果" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          head -n 20 ip.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
