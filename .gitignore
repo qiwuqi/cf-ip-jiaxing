@@ -1,0 +1,11 @@
+# 忽略本地敏感配置与运行产物
+local/config.json
+local/latest.json
+__pycache__/
+*.pyc
+.DS_Store
+
+# 下面这些是仓库产物，要提交，别忽略
+# ip.txt
+# data/latest.json
+# data/history/

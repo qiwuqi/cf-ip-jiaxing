@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+build.py —— 由 data/latest.json 生成 ip.txt 与 README 状态块
+
+只依赖标准库。Actions 与本地都能跑：
+  python3 build.py
+  python3 build.py --latest data/latest.json --ip ip.txt --readme README.md
+"""
+
+import argparse
+import json
+import os
+import sys
+from datetime import datetime, timezone
+
+START = "<!-- STATUS:START -->"
+END = "<!-- STATUS:END -->"
+
+STALE_HOURS = 24
+
+
+def load(path):
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def age_hours(iso):
+    try:
+        t = datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - t).total_seconds() / 3600.0
+    except Exception:
+        return 9999.0
+
+
+def render_status(latest, count):
+    gen = latest.get("generated_at", "未知")
+    region = latest.get("region", "?")
+    isp = latest.get("isp") or "未标注"
+    alive = latest.get("alive", "?")
+    cand = latest.get("candidates", "?")
+    mode = latest.get("mode", "?")
+    age = age_hours(gen)
+
+    if age > STALE_HOURS:
+        badge = f"⚠️ **数据已过期 {age:.1f} 小时**（超过 {STALE_HOURS}h 未更新）"
+    else:
+        badge = f"✅ 数据新鲜（{age:.1f} 小时前更新）"
+
+    rows = []
+    for i, r in enumerate(latest.get("best", [])[:10], 1):
+        rows.append(
+            "| {n} | `{ip}` | {loss} | {avg} | {mbps} |".format(
+                n=i,
+                ip=r.get("ip", "-"),
+                loss=f"{r.get('loss','-')}%",
+                avg=f"{r.get('avg','-')} ms",
+                mbps=(f"{r.get('mbps')} Mbps" if r.get("mbps") else "-"),
+            )
+        )
+
+    table = "\n".join(rows) if rows else "| - | - | - | - | - |"
+
+    return f"""{START}
+> 自动生成，请勿手工编辑此区块。
+
+{badge}
+
+| 项目 | 值 |
+|---|---|
+| 实测地点 | {region} |
+| 运营商 | {isp} |
+| 最近更新 | {gen} |
+| 测速模式 | {mode} |
+| 候选 / 可达 | {cand} / {alive} |
+| 输出条数 | {count} |
+
+**延迟与速度 Top 10**
+
+| # | IP | 丢包 | 平均延迟 | 下载 |
+|---|---|---|---|---|
+{table}
+
+订阅地址（纯 IP 列表）：
+`https://raw.githubusercontent.com/{os.environ.get('GITHUB_REPO','<owner>/<repo>')}/main/ip.txt`
+{END}
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--latest", default="data/latest.json")
+    ap.add_argument("--ip", default="ip.txt")
+    ap.add_argument("--readme", default="README.md")
+    args = ap.parse_args()
+
+    if not os.path.exists(args.latest):
+        print(f"找不到 {args.latest}", file=sys.stderr)
+        return 1
+
+    latest = load(args.latest)
+    best = latest.get("best") or []
+    ips = [r["ip"] for r in best if r.get("ip")]
+    if not ips:
+        print("latest.json 里没有 IP", file=sys.stderr)
+        return 1
+
+    with open(args.ip, "w", encoding="utf-8") as f:
+        f.write("\n".join(ips) + "\n")
+    print(f"{args.ip}: {len(ips)} 条")
+
+    if os.path.exists(args.readme):
+        with open(args.readme, "r", encoding="utf-8") as f:
+            md = f.read()
+        block = render_status(latest, len(ips))
+        if START in md and END in md:
+            pre = md.split(START)[0]
+            post = md.split(END, 1)[1]
+            md = pre + block + post
+        else:
+            md = md.rstrip() + "\n\n" + block + "\n"
+        with open(args.readme, "w", encoding="utf-8") as f:
+            f.write(md)
+        print(f"{args.readme}: 状态块已更新")
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

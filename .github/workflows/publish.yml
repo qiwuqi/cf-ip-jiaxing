@@ -1,0 +1,68 @@
+name: publish
+
+# 本地实测端每次推送 data/latest.json 后，这里负责：
+#   1) 校验数据新鲜度
+#   2) 重新生成 ip.txt
+#   3) 刷新 README 状态块
+#   4) 提交回去
+#
+# 注意：这个 workflow 不测速。测速必须发生在嘉兴本地网络里，
+#       runner 在美国机房，测出来的延迟跟你的线路无关。
+
+on:
+  push:
+    paths:
+      - "data/latest.json"
+      - "scripts/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 生成 ip.txt 与 README 状态
+        env:
+          GITHUB_REPO: ${{ github.repository }}
+        run: python3 scripts/build.py --latest data/latest.json --ip ip.txt --readme README.md
+
+      - name: 提交
+        run: |
+          git config user.name  "cf-ip-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add ip.txt README.md
+          if git diff --cached --quiet; then
+            echo "没有变化"
+          else
+            git commit -m "publish: refresh ip.txt from latest bench"
+            git push
+          fi
+
+      - name: 数据陈旧告警
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          from datetime import datetime, timezone
+          d = json.load(open('data/latest.json', encoding='utf-8'))
+          gen = d.get('generated_at','')
+          try:
+              t = datetime.strptime(gen, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+              h = (datetime.now(timezone.utc) - t).total_seconds()/3600
+          except Exception:
+              h = 9999
+          print(f"数据年龄 {h:.1f} 小时")
+          if h > 24:
+              print(f"::warning::实测数据已 {h:.1f} 小时未更新，请检查本地定时任务是否在跑")
+          PY
