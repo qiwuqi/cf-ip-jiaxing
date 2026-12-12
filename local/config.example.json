@@ -1,7 +1,7 @@
 {
-  "repo": "qiwuqi/cf-ip-jiaxing",
+  "repo": "such757/cf-ip-pool",
   "token": "github_pat_把这里换成你的PAT",
   "branch": "main",
-  "region": "jiaxing",
+  "region": "auto",
   "isp": "中国移动"
 }

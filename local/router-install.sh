@@ -1,5 +1,5 @@
 #!/bin/sh
-# router-install.sh —— 在 iStoreOS / OpenWrt 上部署"嘉兴移动实测 + 自动回推"
+# router-install.sh —— 在 iStoreOS / OpenWrt 上部署"本机实测 + 自动回推"
 #
 # 在软路由上跑（7x24 开机，比电脑靠谱）：
 #   scp -r scripts local root@192.168.100.1:/tmp/cf-ip-src
@@ -52,7 +52,7 @@ else
 GITHUB_TOKEN=$TOKEN
 GITHUB_REPO=$REPO
 GITHUB_BRANCH=main
-CF_REGION=jiaxing
+CF_REGION=auto
 CF_ISP=$ISP
 EOF
   chmod 600 "$WORK/config.env"
@@ -67,7 +67,7 @@ LOG=/root/cf-ip/data/bench.log
 echo "=== $(date '+%F %T') start ===" >> "$LOG"
 python3 scripts/cfbench.py \
   --mode full --subnets 160 --tails 2 --top 14 --keep 10 \
-  --region "${CF_REGION:-jiaxing}" --isp "${CF_ISP:-}" \
+  --region "${CF_REGION:-auto}" --isp "${CF_ISP:-}" \
   --out data/latest-local.json >> "$LOG" 2>&1
 if [ -f data/latest-local.json ]; then
   python3 scripts/publish.py data/latest-local.json --archive >> "$LOG" 2>&1

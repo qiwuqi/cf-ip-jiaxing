@@ -1,19 +1,19 @@
 # Cloudflare 边缘 IP 优选（通用版）
 
-![ip.txt 最后测速](https://img.shields.io/github/last-commit/such757/cf-ip-jiaxing?label=ip.txt%20%E6%9C%80%E5%90%8E%E6%B5%8B%E9%80%9F&color=22c55e)
+![ip.txt 最后测速](https://img.shields.io/github/last-commit/such757/cf-ip-pool?label=ip.txt%20%E6%9C%80%E5%90%8E%E6%B5%8B%E9%80%9F&color=22c55e)
 
 自动实测、自动更新、**按机房分组**的 Cloudflare 边缘 IP 候选池。不绑定任何一家运营商，电信 / 联通 / 移动 / 海外线路都能用。
 
 <!-- STATUS:START -->
 > 自动生成，请勿手工编辑此区块。
 
-✅ **最近一次测速**：2026-12-12 10:03 UTC（北京时间 18:03）　·　每 6 小时自动重测一次（北京时间 08:23 / 14:23 / 20:23 / 02:23）
+✅ **最近一次测速**：2026-12-12 18:00（北京时间）　·　每 6 小时自动重测（北京时间 08:23 / 14:23 / 20:23 / 02:23）
 
 | 项目 | 值 |
 |---|---|
-| 实测地点 | Moses Lake |
-| 运营商 | AS8075 Microsoft Corporation |
-| 最近更新 | 2026-12-12T10:03:03Z |
+| 实测地点 | Boardman |
+| 运营商 | AS16509 Amazon.com, Inc. |
+| 最近更新 | 2026-12-12 18:00（北京时间） |
 | 测速模式 | full |
 | 候选 / 可达 | 480 / 240 |
 | 输出条数 | 18 |
@@ -43,7 +43,7 @@
 | 10 | `104.19.249.1` | SEA | 0.0% | 5.7 ms | 860.67 Mbps |
 
 订阅地址（纯 IP 列表）：
-`https://raw.githubusercontent.com/such757/cf-ip-jiaxing/main/ip.txt`
+`https://raw.githubusercontent.com/<owner>/<repo>/main/ip.txt`
 <!-- STATUS:END -->
 
 
@@ -62,9 +62,9 @@
 | 测速点 | 落点机房 |
 |---|---|
 | 美国洛杉矶（GitHub runner） | LAX 205 条、SEA 2 条，亚洲 0 |
-| 浙江嘉兴（移动） | NRT 187 条、HKG 29 条、SIN 4 条 |
+| 中国大陆（移动线路） | NRT 187 条、HKG 29 条、SIN 4 条 |
 
-**同一个 IP，在美国测落洛杉矶，在嘉兴测落东京。** 所以任何"全局最优"列表都是伪命题，真正的最优只能由你所在网络里的测量点给出。
+**同一个 IP，在美国测落洛杉矶，在国内测落东京。** 所以任何"全局最优"列表都是伪命题，真正的最优只能由你所在网络里的测量点给出。
 
 本仓库的定位因此是：**产出一份带机房标注的候选池，把最后一次筛选交给你的客户端在本地做。**
 
@@ -81,16 +81,16 @@
 | `ip/<COLO>.txt` | 按机房分组，每组十余条 | 知道自己落哪个机房，想精准取一组做 url-test |
 
 ```
-https://raw.githubusercontent.com/such757/cf-ip-jiaxing/main/ip.txt
-https://raw.githubusercontent.com/such757/cf-ip-jiaxing/main/ip-asia.txt
-https://raw.githubusercontent.com/such757/cf-ip-jiaxing/main/ip/HKG.txt
-https://raw.githubusercontent.com/such757/cf-ip-jiaxing/main/ip/NRT.txt
+https://raw.githubusercontent.com/such757/cf-ip-pool/main/ip.txt
+https://raw.githubusercontent.com/such757/cf-ip-pool/main/ip-asia.txt
+https://raw.githubusercontent.com/such757/cf-ip-pool/main/ip/HKG.txt
+https://raw.githubusercontent.com/such757/cf-ip-pool/main/ip/NRT.txt
 ```
 
 国内直连 `raw.githubusercontent.com` 不稳，可套 jsDelivr：
 
 ```
-https://cdn.jsdelivr.net/gh/such757/cf-ip-jiaxing@main/ip-asia.txt
+https://cdn.jsdelivr.net/gh/such757/cf-ip-pool@main/ip-asia.txt
 ```
 
 ### 客户端二次筛选（关键一步）

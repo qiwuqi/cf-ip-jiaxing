@@ -30,7 +30,9 @@ import sys
 import time
 import urllib.request
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+CST = timezone(timedelta(hours=8))
 
 DEFAULT_SEGMENTS = [
     "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "162.158.0.0/15",
@@ -396,7 +398,7 @@ def main():
             pools[c].append(r["ip"])
 
     result = {
-        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_at": datetime.now(CST).strftime("%Y-%m-%dT%H:%M:%S+08:00"),
         "elapsed_sec": round(time.perf_counter() - t_start, 1),
         "label": label,
         "region": region,

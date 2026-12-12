@@ -1,11 +1,11 @@
-# bench-jiaxing.ps1
+# bench-auto.ps1
 # ---------------------------------------------------------------
-# 在【嘉兴本地网络】实测 Cloudflare 边缘 IP，并把结果推回 GitHub。
+# 在【本地网络】实测 Cloudflare 边缘 IP，并把结果推回 GitHub。
 # 不需要 Python，PowerShell 7 直接跑。
 #
 # 首次使用：
 #   1) 复制 config.example.json 为 config.json，填好 repo 和 token
-#   2) 直接运行： pwsh -File bench-jiaxing.ps1
+#   2) 直接运行： pwsh -File bench-auto.ps1
 #   3) 挂到计划任务：见 README「部署」
 #
 # token 需要 Contents: Read and write 权限（fine-grained PAT 即可），
@@ -33,7 +33,7 @@ $ProgressPreference = 'SilentlyContinue'
 function Write-Step($m) { Write-Host "[$(Get-Date -Format 'HH:mm:ss')] $m" }
 
 # ---------- 配置 ----------
-$cfg = @{ repo = ''; token = ''; branch = 'main'; region = 'jiaxing'; isp = '' }
+$cfg = @{ repo = ''; token = ''; branch = 'main'; region = 'auto'; isp = '' }
 if (Test-Path $ConfigPath) {
   $raw = Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
   foreach ($p in $raw.PSObject.Properties) { $cfg[$p.Name] = $p.Value }

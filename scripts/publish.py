@@ -5,7 +5,7 @@ publish.py —— 把本机实测结果推回 GitHub 仓库（纯标准库）
 
 环境变量：
   GITHUB_TOKEN   必填，fine-grained PAT 或 classic PAT，需要 Contents: Read and write
-  GITHUB_REPO    必填，形如 qiwuqi/cf-ip-jiaxing
+  GITHUB_REPO    必填，形如 such757/cf-ip-pool
   GITHUB_BRANCH  可选，默认 main
 
 用法：

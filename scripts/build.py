@@ -19,6 +19,8 @@ END = "<!-- STATUS:END -->"
 
 STALE_HOURS = 24
 
+CST = timezone(timedelta(hours=8))
+
 # 亚洲主要机房（与 cfbench.py 保持一致）
 ASIA_COLOS = {
     "HKG", "NRT", "KIX", "ICN", "TPE", "SIN", "KHH",
@@ -31,12 +33,26 @@ def load(path):
         return json.load(f)
 
 
+def _parse(iso):
+    t = datetime.fromisoformat(str(iso))
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    return t
+
+
 def age_hours(iso):
     try:
-        t = datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        return (datetime.now(timezone.utc) - t).total_seconds() / 3600.0
+        return (datetime.now(timezone.utc) - _parse(iso)).total_seconds() / 3600.0
     except Exception:
         return 9999.0
+
+
+def bj(iso):
+    """统一转成北京时间显示。"""
+    try:
+        return _parse(iso).astimezone(CST).strftime("%Y-%m-%d %H:%M")
+    except Exception:
+        return str(iso)
 
 
 def render_status(latest, count):
@@ -47,17 +63,12 @@ def render_status(latest, count):
     cand = latest.get("candidates", "?")
     mode = latest.get("mode", "?")
     age = age_hours(gen)
-    try:
-        _t = datetime.strptime(gen, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        _bj = _t + timedelta(hours=8)
-        stamp = f"{_t.strftime('%Y-%m-%d %H:%M')} UTC（北京时间 {_bj.strftime('%H:%M')}）"
-    except Exception:
-        stamp = str(gen)
+    stamp = f"{bj(gen)}（北京时间）"
 
     if age > STALE_HOURS:
         badge = f"⚠️ **数据可能已过期**：最近一次测速 {stamp}，距今已超过 {STALE_HOURS} 小时"
     else:
-        badge = f"✅ **最近一次测速**：{stamp}　·　每 6 小时自动重测一次（北京时间 08:23 / 14:23 / 20:23 / 02:23）"
+        badge = f"✅ **最近一次测速**：{stamp}　·　每 6 小时自动重测（北京时间 08:23 / 14:23 / 20:23 / 02:23）"
 
     rows = []
     for i, r in enumerate(latest.get("best", [])[:10], 1):
@@ -103,7 +114,7 @@ def render_status(latest, count):
 |---|---|
 | 实测地点 | {region} |
 | 运营商 | {isp} |
-| 最近更新 | {gen} |
+| 最近更新 | {bj(gen)}（北京时间） |
 | 测速模式 | {mode} |
 | 候选 / 可达 | {cand} / {alive} |
 | 输出条数 | {count} |
