@@ -4,6 +4,10 @@
 
 自动实测、自动更新、**按机房分组**的 Cloudflare 边缘 IP 候选池。不绑定任何一家运营商，电信 / 联通 / 移动 / 海外线路都能用。
 
+> 📘 **[Cloudflare 部署详细说明](docs/cloudflare-deploy.md)** —— Pages / Workers 从零部署，含 KV 绑定、构建命令、报错对照表
+> 🧪 **[cf-edge-probe Worker](worker/)** —— 在你自己的落地机房里实测，解决「GitHub runner 拿不到亚洲机房」的问题
+> 📥 订阅：`https://raw.githubusercontent.com/such757/cf-ip-pool/main/ip.txt`
+
 <!-- STATUS:START -->
 > 自动生成，请勿手工编辑此区块。
 
