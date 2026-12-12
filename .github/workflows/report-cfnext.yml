@@ -1,8 +1,8 @@
-name: cfnext-guard
-# 每次 bench-and-publish 完成后运行：确保 CFNext 面板的「优选域名/IP 来源」里
-# 始终包含本仓库的 ip.txt 地址（面板每次生成订阅会实时拉取，等于自动跟随最新 IP）。
-# 不写 preferredIPs，避免清空你原有 preferredDomains 里的 bestcf 池。
-# 需要仓库 Secrets：CFNEXT_URL（含入口 UUID 的面板地址）、CFNEXT_PASS（管理密码）。
+name: cfnext-check
+# 每次 bench-and-publish 跑完，自动校验 CFNext 面板的订阅里是否已经用上最新 IP。
+# 面板的 preferredDomains 已指向本仓库 ip.txt，每次生成订阅会实时拉取，本身即自动跟随；
+# 本任务只做「体检」：订阅里能匹配到新 IP 就通过，匹配不到就报红提醒。
+# 不登录、不改配置，因此不会顶掉你的面板登录态，也不依赖密码。
 on:
   workflow_run:
     workflows: ['bench-and-publish']
@@ -13,52 +13,37 @@ permissions:
   contents: read
 
 concurrency:
-  group: cfnext-guard
+  group: cfnext-check
   cancel-in-progress: false
 
 jobs:
-  guard:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+  check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
-      - name: report ip count
-        run: |
-          echo "ip.txt lines: $(grep -c . ip.txt)"
-          head -n 3 ip.txt
-
-      - name: login and guard preferredDomains
+      - name: fetch subscription
         env:
-          CFNEXT_URL: ${{ secrets.CFNEXT_URL }}
-          CFNEXT_PASS: ${{ secrets.CFNEXT_PASS }}
+          SUB_URL: https://8.65577577.xyz/32887051-28c7-88d8-a888-57f806b66b18/sub/clash
         run: |
           set -e
-          if [ -z "$CFNEXT_URL" ] || [ -z "$CFNEXT_PASS" ]; then echo "missing secrets, skip"; exit 0; fi
-          base="${CFNEXT_URL%/}"
-          code=$(curl -sS -c c.txt -X POST "$base/login" -H "Content-Type: application/x-www-form-urlencoded" --data-urlencode "password=$CFNEXT_PASS" -o login.json -w "%{http_code}")
-          echo "login http=$code"; cat login.json; echo
-          test "$code" = "200"
-          curl -sS -b c.txt "$base/api/config" -o cfg.json
-          python3 - <<PYEOF
-          import json
-          cfg = json.load(open("cfg.json"))["data"]
-          dom = cfg.get("preferredDomains") or ""
-          url = "https://raw.githubusercontent.com/such757/cf-ip-jiaxing/refs/heads/main/ip.txt"
-          lines = [l.strip() for l in dom.splitlines() if l.strip()]
-          if url not in lines:
-              lines.append(url)
-              open("body.json","w").write(json.dumps({"preferredDomains":"\n".join(lines)}))
-              print("changed=1")
-          else:
-              print("changed=0")
-          print("domain lines =", len(lines))
-          PYEOF
-          if [ -f body.json ]; then
-            rcode=$(curl -sS -b c.txt -X POST "$base/api/config" -H "Content-Type: application/json" --data-binary @body.json -o out.json -w "%{http_code}")
-            echo "config http=$rcode"; cat out.json; echo
-            test "$rcode" = "200"
-          else
-            echo "repo url already present, nothing to do"
-          fi
+          curl -sS -m 60 --retry 2 -A "Mozilla/5.0" "$SUB_URL" -o sub.yaml
+          echo "subscription bytes: $(wc -c < sub.yaml)"
+          head -n 1 sub.yaml
+
+      - name: compare first 6 ips
+        run: |
+          set -e
+          hit=0
+          for ip in $(head -n 6 ip.txt); do
+            if grep -q -- "$ip" sub.yaml; then echo "HIT  $ip"; hit=$((hit+1)); else echo "MISS $ip"; fi
+          done
+          echo "matched $hit of 6"
+          test "$hit" -ge 3
+
+      - name: summary
+        if: always()
+        run: |
+          echo "### CFNext 订阅跟随检查" >> "$GITHUB_STEP_SUMMARY"
+          echo "ip.txt: $(grep -c . ip.txt) 条 / 订阅: $(wc -c < sub.yaml 2>/dev/null || echo 0) 字节" >> "$GITHUB_STEP_SUMMARY"
