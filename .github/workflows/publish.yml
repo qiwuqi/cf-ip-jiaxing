@@ -18,7 +18,7 @@ on:
         default: "240"
       top:
         description: "进入下载测速的候选数"
-        default: "60"
+        default: "240"
       keep:
         description: "最终输出条数"
         default: "240"
@@ -53,7 +53,7 @@ jobs:
       - name: 测速
         env:
           SUBNETS: ${{ github.event.inputs.subnets || '240' }}
-          TOPN: ${{ github.event.inputs.top || '60' }}
+          TOPN: ${{ github.event.inputs.top || '240' }}
           KEEP: ${{ github.event.inputs.keep || '240' }}
           COLO: ${{ github.event.inputs.colo || '' }}
         run: |
