@@ -1,5 +1,7 @@
 # cf-ip-jiaxing
 
+![ip.txt 最后测速](https://img.shields.io/github/last-commit/such757/cf-ip-jiaxing?label=ip.txt%20%E6%9C%80%E5%90%8E%E6%B5%8B%E9%80%9F&color=22c55e)
+
 面向**嘉兴移动**宽带的 Cloudflare 边缘 IP 优选，自动实测、自动更新、仓库直接当订阅源。
 
 `ip.txt` 就是最新结果，一行一个 IP，可直接喂给客户端 / CFNext 的自定义优选。
