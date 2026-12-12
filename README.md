@@ -80,7 +80,7 @@
 | 文件 | 内容 | 适合谁 |
 |---|---|---|
 | `ip.txt` | 本次实测综合最优（含速度排序） | 图省事，直接丢给客户端 |
-| `ip-asia.txt` | 只含亚洲机房（HKG/NRT/KIX/ICN/TPE/SIN/KHH/BKK…） | 中国大陆用户，跨境链路通常落东京或香港 |
+| `ip-asia.txt` | 只含亚洲机房（HKG/NRT/KIX/ICN/TPE/SIN/KHH/BKK…）；**只有测速点落在亚洲时才会生成**，欧美 runner 跑出来是空文件（404） | 亚洲测速点产出的结果 |
 | `ip/<COLO>.txt` | 按机房分组，每组十余条 | 知道自己落哪个机房，想精准取一组做 url-test |
 
 ```
@@ -98,7 +98,9 @@ https://cdn.jsdelivr.net/gh/such757/cf-ip-pool@main/ip-asia.txt
 
 ### 客户端二次筛选（关键一步）
 
-不要把 `ip.txt` 直接写死成单个节点。正确做法是让客户端在一组 IP 里跑 `url-test`，它测的才是**你这条线**的真实速度：
+不要把 `ip.txt` 直接写死成单个节点。正确做法是让客户端在一组 IP 里跑 `url-test`，它测的才是**你这条线**的真实速度。
+
+`ip.txt` 现在有 240 条，全塞进客户端会让 url-test 一次测 240 个、很重。建议随机抽 20–40 个建组：
 
 ```yaml
 proxy-groups:
@@ -114,18 +116,18 @@ proxy-groups:
 
 ### 想让它变成"对你最优"
 
-GitHub runner 在洛杉矶，测出来的机房必然是美国的。如果你要自己线路的排序，在**自己的网络里**跑一次即可，两个脚本都走同一套 `data/latest.json → ip.txt` 管道：
+GitHub 托管 runner 跑在欧美云机房（本轮实测是 Azure 美国 Des Moines），测出来的机房必然是那边的，所以 `ip.txt` 里那份"速度排序"是**机房视角**，不是你的视角。如果你要自己线路的排序，在**自己的网络里**跑一次即可，两个脚本都走同一套 `data/latest.json → ip.txt` 管道：
 
 ```sh
 # 软路由 / Linux
-python3 scripts/cfbench.py --subnets 240 --tails 2 --top 24 --keep 18 \
+python3 scripts/cfbench.py --subnets 240 --tails 3 --top 240 --keep 240 \
   --colo-allow "" --pool-per-colo 12 --out data/latest.json
 python3 scripts/build.py --latest data/latest.json --ip ip.txt --readme README.md
 ```
 
 ```powershell
 # Windows
-python scripts\cfbench.py --subnets 240 --tails 2 --top 24 --keep 18 --pool-per-colo 12 --out data\latest.json
+python scripts\cfbench.py --subnets 240 --tails 3 --top 240 --keep 240 --pool-per-colo 12 --out data\latest.json
 python scripts\build.py --latest data\latest.json --ip ip.txt --readme README.md
 ```
 
