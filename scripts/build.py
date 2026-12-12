@@ -155,6 +155,11 @@ def main():
     base = os.path.dirname(os.path.abspath(args.ip))
     if pools:
         ipdir = os.path.join(base, "ip")
+        if os.path.isdir(ipdir):
+            # 清掉上一轮的机房文件，避免本次没有的机房残留过期 IP
+            for fn in os.listdir(ipdir):
+                if fn.endswith(".txt"):
+                    os.remove(os.path.join(ipdir, fn))
         os.makedirs(ipdir, exist_ok=True)
         n_pool = 0
         for colo, lst in pools.items():
@@ -165,15 +170,19 @@ def main():
             n_pool += 1
         print(f"ip/: {n_pool} 个机房池")
 
-        # 亚洲机房汇总
+        # 亚洲机房汇总；本次没有亚洲机房时删掉旧文件，避免过期
         asia_ips = []
         for colo, lst in pools.items():
             if colo.upper() in ASIA_COLOS:
                 asia_ips.extend(lst)
+        asia_path = os.path.join(base, "ip-asia.txt")
         if asia_ips:
-            with open(os.path.join(base, "ip-asia.txt"), "w", encoding="utf-8") as f:
+            with open(asia_path, "w", encoding="utf-8") as f:
                 f.write("\n".join(asia_ips) + "\n")
             print(f"ip-asia.txt: {len(asia_ips)} 条")
+        elif os.path.exists(asia_path):
+            os.remove(asia_path)
+            print("ip-asia.txt: 本次无亚洲机房，已删除过期文件")
 
     if os.path.exists(args.readme):
         with open(args.readme, "r", encoding="utf-8") as f:
