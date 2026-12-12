@@ -1,0 +1,16 @@
+name: trigger-cf-ip-bench
+# cf-ip-jiaxing  schedule 在 GitHub 侧未注册，由本仓库（schedule 已验证可用）代为触发。
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+jobs:
+  fire:
+    runs-on: ubuntu-latest
+    steps:
+      - name: dispatch
+        env:
+          TOKEN: ${{ secrets.CFIP_TOKEN }}
+        run: |
+          code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" -H "Content-Type: application/json" -d '{"ref":"main"}' https://api.github.com/repos/such757/cf-ip-jiaxing/actions/workflows/publish.yml/dispatches)
+          echo "http=$code"; cat /tmp/out; test "$code" = "204"
