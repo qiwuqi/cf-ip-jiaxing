@@ -1,0 +1,12 @@
+name: probe-schedule
+# diag: only prints time, touches no file
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - name: hi
+        run: echo "schedule fired at $(date -u)"
