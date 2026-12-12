@@ -1,0 +1,26 @@
+# cf-edge-probe
+# 用法：
+#   wrangler kv namespace create CF_POOL   # 拿到 id 填到下面
+#   wrangler deploy
+#   wrangler tail                          # 看线上日志
+
+name = "cf-edge-probe"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+# KV 必填：代码里用的变量名就是 CF_POOL
+[[kv_namespaces]]
+binding = "CF_POOL"
+id = "在这里填 wrangler kv namespace create CF_POOL 输出的 id"
+
+[vars]
+# 候选 IP 来源，可换成自己的仓库或任何一行一个 IP 的文本地址
+CANDIDATES_URL = "https://raw.githubusercontent.com/such757/cf-ip-pool/main/ip.txt"
+
+[triggers]
+# UTC 每 6 小时第 20 分 = 北京时间 04:20 / 10:20 / 16:20 / 22:20
+crons = ["20 */6 * * *"]
+
+[observability]
+enabled = true

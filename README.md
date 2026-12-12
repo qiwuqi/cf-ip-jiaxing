@@ -193,3 +193,22 @@ ip/<COLO>.txt                   按机房分组
 ## PAT 权限
 
 如果用外部方式推结果，fine-grained token 只授权这一个仓库，权限勾 **Contents: Read and write**。不要用 classic token 的全仓库写权限。
+
+---
+
+## 想要「亚洲专属、按运营商分池」
+
+GitHub 托管 runner 在欧美云机房，测出来的 colo 永远是 `IAD` / `MSP` 这类，`ip-asia.txt` 不会生成。这是物理限制，不是配置问题。
+
+要拿到真正属于亚洲机房的池子，用仓库里的 Worker：`cf-edge-probe` 在**访客自己落地的那个机房**执行探测，`request.cf.colo` 同时告诉它是哪个机房，于是每个机房各攒一份池子。
+
+- 代码：[`worker/`](worker/)　·　说明：[`worker/README.md`](worker/README.md)
+- 部署文档：[`docs/cloudflare-deploy.md`](docs/cloudflare-deploy.md)
+
+接口一眼看懂：
+
+```
+GET https://<你的域名>/          你的 colo / ASN
+GET https://<你的域名>/probe     测一块（40 个，免费版子请求上限内）
+GET https://<你的域名>/pool?n=40 当前机房实测池，一行一个 IP
+```
