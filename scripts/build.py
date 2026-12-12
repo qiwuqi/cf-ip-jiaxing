@@ -56,16 +56,29 @@ def render_status(latest, count):
     rows = []
     for i, r in enumerate(latest.get("best", [])[:10], 1):
         rows.append(
-            "| {n} | `{ip}` | {loss} | {avg} | {mbps} |".format(
+            "| {n} | `{ip}` | {colo} | {loss} | {avg} | {mbps} |".format(
                 n=i,
                 ip=r.get("ip", "-"),
+                colo=(r.get("colo") or "-"),
                 loss=f"{r.get('loss','-')}%",
                 avg=f"{r.get('avg','-')} ms",
                 mbps=(f"{r.get('mbps')} Mbps" if r.get("mbps") else "-"),
             )
         )
 
-    table = "\n".join(rows) if rows else "| - | - | - | - | - |"
+    table = "\n".join(rows) if rows else "| - | - | - | - | - | - |"
+
+    allow = latest.get("colo_allow") or []
+    fallback = latest.get("colo_fallback")
+    dist = latest.get("colo_dist") or {}
+    if allow:
+        if fallback:
+            colo_line = f"⚠️ 指定 {'/'.join(allow)}，但本次 0 命中，已回退全球结果"
+        else:
+            colo_line = "/".join(allow)
+    else:
+        colo_line = "未筛选（全球）"
+    dist_line = "、".join(f"{k} {v}" for k, v in list(dist.items())[:8]) or "-"
 
     return f"""{START}
 > 自动生成，请勿手工编辑此区块。
@@ -80,11 +93,13 @@ def render_status(latest, count):
 | 测速模式 | {mode} |
 | 候选 / 可达 | {cand} / {alive} |
 | 输出条数 | {count} |
+| 机房筛选 | {colo_line} |
+| 机房分布 | {dist_line} |
 
 **延迟与速度 Top 10**
 
-| # | IP | 丢包 | 平均延迟 | 下载 |
-|---|---|---|---|---|
+| # | IP | 机房 | 丢包 | 平均延迟 | 下载 |
+|---|---|---|---|---|---|
 {table}
 
 订阅地址（纯 IP 列表）：

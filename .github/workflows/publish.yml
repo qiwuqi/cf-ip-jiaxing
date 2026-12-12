@@ -22,6 +22,9 @@ on:
       keep:
         description: "最终输出条数"
         default: "18"
+      colo:
+        description: "只保留这些机房（逗号分隔），留空=全球"
+        default: "HKG,NRT,KIX,ICN,TPE,SIN,KHH,BKK,MNL,CGK"
   push:
     paths:
       - "scripts/**"
@@ -52,6 +55,7 @@ jobs:
           SUBNETS: ${{ github.event.inputs.subnets || '240' }}
           TOPN: ${{ github.event.inputs.top || '24' }}
           KEEP: ${{ github.event.inputs.keep || '18' }}
+          COLO: ${{ github.event.inputs.colo || 'HKG,NRT,KIX,ICN,TPE,SIN,KHH,BKK,MNL,CGK' }}
         run: |
           mkdir -p data
           python3 scripts/cfbench.py \
@@ -60,6 +64,7 @@ jobs:
             --tails 2 \
             --top "$TOPN" \
             --keep "$KEEP" \
+            --colo-allow "$COLO" \
             --bytes 4000000 \
             --region "github-actions" \
             --isp "GitHub runner" \

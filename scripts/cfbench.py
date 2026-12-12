@@ -3,17 +3,19 @@
 """
 cfbench.py —— Cloudflare 边缘 IP 实测优选（纯标准库，无第三方依赖）
 
-两级测速：
+三级测速：
   1) TCP 443 握手延迟（多轮，统计 min/avg/丢包）
-  2) 对延迟最好的一批做 TLS + HTTP 下载测速（SNI=speed.cloudflare.com）
+  2) 机房（colo）探测：请求 /cdn-cgi/trace 读出实际响应机房
+  3) 对延迟最好的一批做 TLS + HTTP 下载测速（SNI=speed.cloudflare.com）
 
 用法：
   python3 cfbench.py --subnets 200 --tails 2 --top 30 --out result.json
   python3 cfbench.py --mode tcp          # 只测延迟，快
-  python3 cfbench.py --mode full --bytes 6000000
+  python3 cfbench.py --colo-allow HKG,NRT,KIX,ICN,TPE,SIN   # 只要亚洲机房
 
-注意：这个脚本在哪台机器上跑，测的就是"那台机器到 Cloudflare 边缘"的质量。
-      要得到"对嘉兴移动最快"的结果，必须在嘉兴本地网络里跑。
+注意：colo 由「测速机所在网络的 BGP 路径」决定，跟 IP 本身无关 ——
+      同一个 IP，从不同城市连过去可能落到不同机房。所以 --colo-allow
+      筛出来的"亚洲机房"只对当前这台测速机成立。
 """
 
 import argparse
@@ -27,6 +29,7 @@ import ssl
 import sys
 import time
 import urllib.request
+from collections import Counter
 from datetime import datetime, timezone
 
 DEFAULT_SEGMENTS = [
@@ -35,6 +38,12 @@ DEFAULT_SEGMENTS = [
 ]
 
 TAILS = [1, 200, 100, 50, 250, 10, 2, 150, 3, 4, 5, 6, 7, 8, 9]
+
+# 亚洲主要机房的 colo 代码（Cloudflare 用 IATA 机场码）
+ASIA_COLOS = {
+    "HKG", "NRT", "KIX", "ICN", "TPE", "SIN", "KHH",
+    "BKK", "MNL", "CGK", "SGN", "HAN", "DEL", "BOM", "KUL", "CCU",
+}
 
 
 def fetch_segments(timeout=10):
@@ -152,7 +161,54 @@ async def run_tcp(targets, timeout, rounds, concurrency, progress=True):
     return await asyncio.gather(*(worker(t) for t in targets))
 
 
-# ---------------- 第二级：TLS + 下载 ----------------
+# ---------------- 第二级：机房（colo）探测 ----------------
+
+def colo_probe(ip, host="speed.cloudflare.com", timeout=6.0):
+    """连上指定 IP，请求 /cdn-cgi/trace 读出响应机房。返回 (colo, ms)。"""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    t0 = time.perf_counter()
+    buf = b""
+    try:
+        with socket.create_connection((ip, 443), timeout=timeout) as sock:
+            with ctx.wrap_socket(sock, server_hostname=host) as ss:
+                req = (
+                    "GET /cdn-cgi/trace HTTP/1.1\r\n"
+                    f"Host: {host}\r\n"
+                    "User-Agent: cfbench/1.0\r\n"
+                    "Accept: */*\r\n"
+                    "Connection: close\r\n\r\n"
+                )
+                ss.sendall(req.encode())
+                while len(buf) < 8192:
+                    chunk = ss.recv(4096)
+                    if not chunk:
+                        break
+                    buf += chunk
+    except Exception:
+        return (None, None)
+    ms = round((time.perf_counter() - t0) * 1000.0, 1)
+    txt = buf.decode("utf-8", "ignore")
+    for line in txt.splitlines():
+        line = line.strip()
+        if line.startswith("colo="):
+            return (line[5:].strip(), ms)
+    return (None, ms)
+
+
+async def run_colo(ips, concurrency=24, timeout=6.0):
+    sem = asyncio.Semaphore(concurrency)
+
+    async def worker(ip):
+        async with sem:
+            colo, ms = await asyncio.to_thread(colo_probe, ip, "speed.cloudflare.com", timeout)
+        return {"ip": ip, "colo": colo, "colo_ms": ms}
+
+    return await asyncio.gather(*(worker(i) for i in ips))
+
+
+# ---------------- 第三级：TLS + 下载 ----------------
 
 def download_probe(ip, host="speed.cloudflare.com", nbytes=6_000_000, timeout=10.0):
     """直连指定 IP，用正确 SNI 拉取数据，返回 (mbps, tls_ms, bytes)。"""
@@ -238,6 +294,8 @@ def main():
     ap.add_argument("--dl-timeout", type=float, default=10.0)
     ap.add_argument("--region", default="jiaxing")
     ap.add_argument("--isp", default="")
+    ap.add_argument("--colo-allow", default="", help="只保留这些机房（逗号分隔），留空=不筛")
+    ap.add_argument("--colo-top", type=int, default=0, help="对延迟最好的 N 个探测机房，0=全部可达")
     ap.add_argument("--out", default="result.json")
     ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
@@ -252,6 +310,32 @@ def main():
     alive = [r for r in tcp if r["ok"] > 0]
     alive.sort(key=lambda r: (r["loss"], r["avg"]))
     print(f"可达 {len(alive)}/{len(targets)}，耗时 {time.perf_counter()-t_start:.1f}s", file=sys.stderr)
+
+    # ---- 机房探测 ----
+    colo_dist = {}
+    if alive:
+        pool = alive if args.colo_top <= 0 else alive[: args.colo_top]
+        print(f"探测机房: {len(pool)} 个候选", file=sys.stderr)
+        cr = asyncio.run(run_colo([r["ip"] for r in pool]))
+        cmap = {c["ip"]: c for c in cr}
+        for r in pool:
+            c = cmap.get(r["ip"]) or {}
+            r["colo"] = c.get("colo")
+            r["colo_ms"] = c.get("colo_ms")
+        colo_dist = dict(Counter((c.get("colo") or "FAIL") for c in cr).most_common())
+        print(f"机房分布: {colo_dist}", file=sys.stderr)
+
+    # ---- 机房过滤 ----
+    allow = {s.strip().upper() for s in args.colo_allow.split(",") if s.strip()}
+    colo_fallback = False
+    if allow and alive:
+        matched = [r for r in alive if (r.get("colo") or "") in allow]
+        print(f"机房筛选 {sorted(allow)} → 命中 {len(matched)}/{len(alive)}", file=sys.stderr)
+        if matched:
+            alive = matched
+        else:
+            colo_fallback = True
+            print("⚠ 没有命中任何指定机房，回退到全球结果", file=sys.stderr)
 
     final = []
     if args.mode == "full" and alive:
@@ -276,7 +360,10 @@ def main():
         "mode": args.mode,
         "segments_source": seg_src,
         "candidates": len(targets),
-        "alive": len(alive),
+        "alive": len(tcp) - sum(1 for r in tcp if r["ok"] == 0),
+        "colo_allow": sorted(allow),
+        "colo_dist": colo_dist,
+        "colo_fallback": colo_fallback,
         "best": final[: args.keep],
     }
 
@@ -284,9 +371,10 @@ def main():
         json.dump(result, f, ensure_ascii=False, indent=2)
 
     print(f"\n结果已写入 {args.out}", file=sys.stderr)
-    print(f"{'IP':<18}{'丢包':>6}{'平均ms':>9}{'Mbps':>9}")
+    print(f"{'IP':<18}{'机房':>6}{'丢包':>6}{'平均ms':>9}{'Mbps':>9}")
     for r in result["best"]:
-        print(f"{r['ip']:<18}{str(r['loss']):>6}{str(r['avg']):>9}{str(r.get('mbps') or '-'):>9}")
+        print(f"{r['ip']:<18}{str(r.get('colo') or '-'):>6}{str(r['loss']):>6}"
+              f"{str(r['avg']):>9}{str(r.get('mbps') or '-'):>9}")
 
 
 if __name__ == "__main__":
