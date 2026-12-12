@@ -18,10 +18,10 @@ on:
         default: "240"
       top:
         description: "进入下载测速的候选数"
-        default: "24"
+        default: "60"
       keep:
         description: "最终输出条数"
-        default: "18"
+        default: "240"
       colo:
         description: "只保留这些机房（逗号分隔），留空=全球全机房分池"
         default: ""
@@ -53,15 +53,15 @@ jobs:
       - name: 测速
         env:
           SUBNETS: ${{ github.event.inputs.subnets || '240' }}
-          TOPN: ${{ github.event.inputs.top || '24' }}
-          KEEP: ${{ github.event.inputs.keep || '18' }}
+          TOPN: ${{ github.event.inputs.top || '60' }}
+          KEEP: ${{ github.event.inputs.keep || '240' }}
           COLO: ${{ github.event.inputs.colo || '' }}
         run: |
           mkdir -p data
           python3 scripts/cfbench.py \
             --mode full \
             --subnets "$SUBNETS" \
-            --tails 2 \
+            --tails 3 \
             --top "$TOPN" \
             --keep "$KEEP" \
             --colo-allow "$COLO" \
@@ -84,7 +84,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "没有变化"
           else
-            git commit -m "bench: refresh $(date -u +%Y-%m-%dT%H:%MZ)"
+            git commit -m "bench: refresh $(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M') Beijing time"
             git push
           fi
 
