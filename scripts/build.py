@@ -68,7 +68,7 @@ def render_status(latest, count):
     if age > STALE_HOURS:
         badge = f"⚠️ **数据可能已过期**：最近一次测速 {stamp}，距今已超过 {STALE_HOURS} 小时"
     else:
-        badge = f"✅ **最近一次测速**：{stamp}　·　每 6 小时自动重测（北京时间 08:23 / 14:23 / 20:23 / 02:23）"
+        badge = f"✅ **最近一次测速**：{stamp}　·　每 6 小时自动重测（北京时间 01:20 / 07:20 / 13:20 / 19:20）"
 
     rows = []
     for i, r in enumerate(latest.get("best", [])[:10], 1):
