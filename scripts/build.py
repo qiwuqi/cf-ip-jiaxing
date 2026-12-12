@@ -1,130 +1,49 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-build.py —— 由 data/latest.json 生成 ip.txt 与 README 状态块
+name: cfnext-check
+# 每次 bench-and-publish 跑完，自动校验 CFNext 面板的订阅里是否已经用上最新 IP。
+# 面板的 preferredDomains 已指向本仓库 ip.txt，每次生成订阅会实时拉取，本身即自动跟随；
+# 本任务只做「体检」：订阅里能匹配到新 IP 就通过，匹配不到就报红提醒。
+# 不登录、不改配置，因此不会顶掉你的面板登录态，也不依赖密码。
+on:
+  workflow_run:
+    workflows: ['bench-and-publish']
+    types: [completed]
+  workflow_dispatch:
 
-只依赖标准库。Actions 与本地都能跑：
-  python3 build.py
-  python3 build.py --latest data/latest.json --ip ip.txt --readme README.md
-"""
+permissions:
+  contents: read
 
-import argparse
-import json
-import os
-import sys
-from datetime import datetime, timezone
+concurrency:
+  group: cfnext-check
+  cancel-in-progress: false
 
-START = "<!-- STATUS:START -->"
-END = "<!-- STATUS:END -->"
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
 
-STALE_HOURS = 24
+      - name: fetch subscription
+        env:
+          SUB_URL: https://8.65577577.xyz/32887051-28c7-88d8-a888-57f806b66b18/sub/clash
+        run: |
+          set -e
+          curl -sS -m 60 --retry 2 -A "Mozilla/5.0" "$SUB_URL" -o sub.yaml
+          echo "subscription bytes: $(wc -c < sub.yaml)"
+          head -n 1 sub.yaml
 
+      - name: compare first 6 ips
+        run: |
+          set -e
+          hit=0
+          for ip in $(head -n 6 ip.txt); do
+            if grep -q -- "$ip" sub.yaml; then echo "HIT  $ip"; hit=$((hit+1)); else echo "MISS $ip"; fi
+          done
+          echo "matched $hit of 6"
+          test "$hit" -ge 3
 
-def load(path):
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-def age_hours(iso):
-    try:
-        t = datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        return (datetime.now(timezone.utc) - t).total_seconds() / 3600.0
-    except Exception:
-        return 9999.0
-
-
-def render_status(latest, count):
-    gen = latest.get("generated_at", "未知")
-    region = latest.get("region", "?")
-    isp = latest.get("isp") or "未标注"
-    alive = latest.get("alive", "?")
-    cand = latest.get("candidates", "?")
-    mode = latest.get("mode", "?")
-    age = age_hours(gen)
-
-    if age > STALE_HOURS:
-        badge = f"⚠️ **数据已过期 {age:.1f} 小时**（超过 {STALE_HOURS}h 未更新）"
-    else:
-        badge = f"✅ 数据新鲜（{age:.1f} 小时前更新）"
-
-    rows = []
-    for i, r in enumerate(latest.get("best", [])[:10], 1):
-        rows.append(
-            "| {n} | `{ip}` | {loss} | {avg} | {mbps} |".format(
-                n=i,
-                ip=r.get("ip", "-"),
-                loss=f"{r.get('loss','-')}%",
-                avg=f"{r.get('avg','-')} ms",
-                mbps=(f"{r.get('mbps')} Mbps" if r.get("mbps") else "-"),
-            )
-        )
-
-    table = "\n".join(rows) if rows else "| - | - | - | - | - |"
-
-    return f"""{START}
-> 自动生成，请勿手工编辑此区块。
-
-{badge}
-
-| 项目 | 值 |
-|---|---|
-| 实测地点 | {region} |
-| 运营商 | {isp} |
-| 最近更新 | {gen} |
-| 测速模式 | {mode} |
-| 候选 / 可达 | {cand} / {alive} |
-| 输出条数 | {count} |
-
-**延迟与速度 Top 10**
-
-| # | IP | 丢包 | 平均延迟 | 下载 |
-|---|---|---|---|---|
-{table}
-
-订阅地址（纯 IP 列表）：
-`https://raw.githubusercontent.com/{os.environ.get('GITHUB_REPO','<owner>/<repo>')}/main/ip.txt`
-{END}
-"""
-
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--latest", default="data/latest.json")
-    ap.add_argument("--ip", default="ip.txt")
-    ap.add_argument("--readme", default="README.md")
-    args = ap.parse_args()
-
-    if not os.path.exists(args.latest):
-        print(f"找不到 {args.latest}", file=sys.stderr)
-        return 1
-
-    latest = load(args.latest)
-    best = latest.get("best") or []
-    ips = [r["ip"] for r in best if r.get("ip")]
-    if not ips:
-        print("latest.json 里没有 IP", file=sys.stderr)
-        return 1
-
-    with open(args.ip, "w", encoding="utf-8") as f:
-        f.write("\n".join(ips) + "\n")
-    print(f"{args.ip}: {len(ips)} 条")
-
-    if os.path.exists(args.readme):
-        with open(args.readme, "r", encoding="utf-8") as f:
-            md = f.read()
-        block = render_status(latest, len(ips))
-        if START in md and END in md:
-            pre = md.split(START)[0]
-            post = md.split(END, 1)[1]
-            md = pre + block + post
-        else:
-            md = md.rstrip() + "\n\n" + block + "\n"
-        with open(args.readme, "w", encoding="utf-8") as f:
-            f.write(md)
-        print(f"{args.readme}: 状态块已更新")
-
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+      - name: summary
+        if: always()
+        run: |
+          echo "### CFNext 订阅跟随检查" >> "$GITHUB_STEP_SUMMARY"
+          echo "ip.txt: $(grep -c . ip.txt) 条 / 订阅: $(wc -c < sub.yaml 2>/dev/null || echo 0) 字节" >> "$GITHUB_STEP_SUMMARY"
