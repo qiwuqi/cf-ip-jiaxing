@@ -46,6 +46,26 @@ ASIA_COLOS = {
 }
 
 
+def detect_origin(timeout=8):
+    """探测测速机自己的出口信息（IP / ASN / 地区），让产物自带"这是从哪测的"标签。"""
+    try:
+        req = urllib.request.Request(
+            "https://ipinfo.io/json",
+            headers={"User-Agent": "cfbench/1.0"},
+        )
+        d = json.loads(urllib.request.urlopen(req, timeout=timeout).read().decode())
+        return {
+            "ip": d.get("ip"),
+            "org": d.get("org"),
+            "asn": (d.get("org") or "").split(" ")[0] or None,
+            "city": d.get("city"),
+            "region": d.get("region"),
+            "country": d.get("country"),
+        }
+    except Exception:
+        return {}
+
+
 def fetch_segments(timeout=10):
     """取 Cloudflare 官方 IPv4 段；失败则用内置常用段。"""
     try:
@@ -292,15 +312,23 @@ def main():
     ap.add_argument("--concurrency", type=int, default=80)
     ap.add_argument("--bytes", type=int, default=6_000_000, help="下载测速字节数")
     ap.add_argument("--dl-timeout", type=float, default=10.0)
-    ap.add_argument("--region", default="jiaxing")
+    ap.add_argument("--region", default="auto")
     ap.add_argument("--isp", default="")
+    ap.add_argument("--label", default="", help="测速点标签，留空则用探测到的 ASN")
     ap.add_argument("--colo-allow", default="", help="只保留这些机房（逗号分隔），留空=不筛")
     ap.add_argument("--colo-top", type=int, default=0, help="对延迟最好的 N 个探测机房，0=全部可达")
+    ap.add_argument("--pool-per-colo", type=int, default=12, help="每个机房输出多少条候选")
     ap.add_argument("--out", default="result.json")
     ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
 
     started = datetime.now(timezone.utc)
+    origin = detect_origin()
+    region = args.region if (args.region and args.region != "auto") else (
+        origin.get("city") or origin.get("region") or "unknown")
+    isp = args.isp or origin.get("org") or ""
+    label = args.label or origin.get("asn") or "default"
+    print(f"测速点: {label} | {isp} | {region} | {origin.get('ip')}", file=sys.stderr)
     segs, seg_src = fetch_segments()
     targets = build_targets(segs, args.subnets, args.tails, args.seed)
     print(f"官方段来源: {seg_src}  段数: {len(segs)}  候选: {len(targets)}", file=sys.stderr)
@@ -337,6 +365,13 @@ def main():
             colo_fallback = True
             print("⚠ 没有命中任何指定机房，回退到全球结果", file=sys.stderr)
 
+    # 排序依据：优先用机房探测的真实往返时间。
+    # TCP 握手在透明代理/网关劫持下会被本地接管成 1ms 级，不能用于排序。
+    if any(r.get("colo_ms") for r in alive):
+        alive.sort(key=lambda r: (r["loss"], r.get("colo_ms") or 9999))
+    else:
+        alive.sort(key=lambda r: (r["loss"], r["avg"]))
+
     final = []
     if args.mode == "full" and alive:
         pool = alive[: args.top]
@@ -351,11 +386,22 @@ def main():
     else:
         final = alive[: args.keep]
 
+    # 按机房分组的候选池：客户端从自己实际落地的那个机房取 IP，
+    # 再用 url-test 在本地选最快 —— 这一步才是真正"按运营商"的筛选。
+    pools = {}
+    for r in alive:
+        c = r.get("colo") or "UNKNOWN"
+        pools.setdefault(c, [])
+        if len(pools[c]) < args.pool_per_colo:
+            pools[c].append(r["ip"])
+
     result = {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "elapsed_sec": round(time.perf_counter() - t_start, 1),
-        "region": args.region,
-        "isp": args.isp,
+        "label": label,
+        "region": region,
+        "isp": isp,
+        "origin_info": origin,
         "origin_host": socket.gethostname(),
         "mode": args.mode,
         "segments_source": seg_src,
@@ -364,6 +410,7 @@ def main():
         "colo_allow": sorted(allow),
         "colo_dist": colo_dist,
         "colo_fallback": colo_fallback,
+        "pools": pools,
         "best": final[: args.keep],
     }
 

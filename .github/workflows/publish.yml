@@ -23,8 +23,8 @@ on:
         description: "最终输出条数"
         default: "18"
       colo:
-        description: "只保留这些机房（逗号分隔），留空=全球"
-        default: "HKG,NRT,KIX,ICN,TPE,SIN,KHH,BKK,MNL,CGK"
+        description: "只保留这些机房（逗号分隔），留空=全球全机房分池"
+        default: ""
   push:
     paths:
       - "scripts/**"
@@ -55,7 +55,7 @@ jobs:
           SUBNETS: ${{ github.event.inputs.subnets || '240' }}
           TOPN: ${{ github.event.inputs.top || '24' }}
           KEEP: ${{ github.event.inputs.keep || '18' }}
-          COLO: ${{ github.event.inputs.colo || 'HKG,NRT,KIX,ICN,TPE,SIN,KHH,BKK,MNL,CGK' }}
+          COLO: ${{ github.event.inputs.colo || '' }}
         run: |
           mkdir -p data
           python3 scripts/cfbench.py \
@@ -65,9 +65,10 @@ jobs:
             --top "$TOPN" \
             --keep "$KEEP" \
             --colo-allow "$COLO" \
+            --pool-per-colo 12 \
             --bytes 4000000 \
-            --region "github-actions" \
-            --isp "GitHub runner" \
+            --region "" \
+            --isp "" \
             --out data/latest.json
 
       - name: 生成 ip.txt 与 README 状态
@@ -79,7 +80,7 @@ jobs:
         run: |
           git config user.name  "cf-ip-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add ip.txt README.md data/latest.json
+          git add -A ip.txt ip-asia.txt ip/ README.md data/latest.json 2>/dev/null || git add -A
           if git diff --cached --quiet; then
             echo "没有变化"
           else
