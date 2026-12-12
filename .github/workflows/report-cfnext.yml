@@ -1,9 +1,8 @@
-name: report-to-cfnext
-# 每次 bench-and-publish 跑完（ip.txt 已刷新）就把结果推送到 CFNext 面板，
-# 让面板里的「优选 IP」始终是最新一批，不用手工粘贴。
-# 需要在仓库 Settings → Secrets 里配两项：
-#   CFNEXT_URL   形如 https://xxx.pages.dev/admin  （末尾是面板入口路径，不要带 /login）
-#   CFNEXT_PASS  面板管理密码
+name: cfnext-guard
+# 每次 bench-and-publish 完成后运行：确保 CFNext 面板的「优选域名/IP 来源」里
+# 始终包含本仓库的 ip.txt 地址（面板每次生成订阅会实时拉取，等于自动跟随最新 IP）。
+# 不写 preferredIPs，避免清空你原有 preferredDomains 里的 bestcf 池。
+# 需要仓库 Secrets：CFNEXT_URL（含入口 UUID 的面板地址）、CFNEXT_PASS（管理密码）。
 on:
   workflow_run:
     workflows: ['bench-and-publish']
@@ -14,38 +13,52 @@ permissions:
   contents: read
 
 concurrency:
-  group: report-cfnext
+  group: cfnext-guard
   cancel-in-progress: false
 
 jobs:
-  push:
+  guard:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
 
-      - name: build payload
+      - name: report ip count
         run: |
-          python3 -c "import json;ips=[l.strip() for l in open('ip.txt') if l.strip()];json.dump({'preferredIPs':[i+':443' for i in ips]},open('body.json','w'))"
-          python3 -c "import json;print('ip count:',len(json.load(open('body.json'))['preferredIPs']))"
+          echo "ip.txt lines: $(grep -c . ip.txt)"
+          head -n 3 ip.txt
 
-      - name: login and push
+      - name: login and guard preferredDomains
         env:
           CFNEXT_URL: ${{ secrets.CFNEXT_URL }}
           CFNEXT_PASS: ${{ secrets.CFNEXT_PASS }}
         run: |
           set -e
-          if [ -z "$CFNEXT_URL" ] || [ -z "$CFNEXT_PASS" ]; then
-            echo "missing CFNEXT_URL / CFNEXT_PASS, skip"; exit 0
-          fi
+          if [ -z "$CFNEXT_URL" ] || [ -z "$CFNEXT_PASS" ]; then echo "missing secrets, skip"; exit 0; fi
           base="${CFNEXT_URL%/}"
-          rm -f c.txt
           code=$(curl -sS -c c.txt -X POST "$base/login" -H "Content-Type: application/x-www-form-urlencoded" --data-urlencode "password=$CFNEXT_PASS" -o login.json -w "%{http_code}")
           echo "login http=$code"; cat login.json; echo
           test "$code" = "200"
-          rcode=$(curl -sS -b c.txt -X POST "$base/api/config" -H "Content-Type: application/json" --data-binary @body.json -o config.json -w "%{http_code}")
-          echo "config http=$rcode"; cat config.json; echo
-          test "$rcode" = "200"
+          curl -sS -b c.txt "$base/api/config" -o cfg.json
+          python3 - <<PYEOF
+          import json
+          cfg = json.load(open("cfg.json"))["data"]
+          dom = cfg.get("preferredDomains") or ""
+          url = "https://raw.githubusercontent.com/such757/cf-ip-jiaxing/refs/heads/main/ip.txt"
+          lines = [l.strip() for l in dom.splitlines() if l.strip()]
+          if url not in lines:
+              lines.append(url)
+              open("body.json","w").write(json.dumps({"preferredDomains":"\n".join(lines)}))
+              print("changed=1")
+          else:
+              print("changed=0")
+          print("domain lines =", len(lines))
+          PYEOF
+          if [ -f body.json ]; then
+            rcode=$(curl -sS -b c.txt -X POST "$base/api/config" -H "Content-Type: application/json" --data-binary @body.json -o out.json -w "%{http_code}")
+            echo "config http=$rcode"; cat out.json; echo
+            test "$rcode" = "200"
+          else
+            echo "repo url already present, nothing to do"
+          fi
